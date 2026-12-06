@@ -120,6 +120,13 @@ body.idle{cursor:none}
   <label class="chk"><input type="checkbox" data-k="antic"> Anneau d'anticipation du prochain temps</label>
   <label class="chk"><input type="checkbox" data-k="particles"> Particules sur le premier temps</label>
 
+  <h2>Confort visuel</h2>
+  <div class="row"><label>Flash plein écran <b data-v="flash"></b></label><input type="range" data-k="flash" min="0" max="1" step="0.05"></div>
+  <label class="chk"><input type="checkbox" data-k="flashOne"> Flash seulement sur le premier temps</label>
+  <div class="row"><label>Douceur des impulsions <b data-v="soft"></b></label><input type="range" data-k="soft" min="0" max="1" step="0.05"></div>
+  <button id="softBtn" style="width:100%">Réglage doux pour les yeux</button>
+  <p class="help">0 coupe le flash. Il ne se déclenche jamais plus de 3 fois par seconde. Plus la douceur est haute, plus les pulsations montent et retombent lentement.</p>
+
   <h2>Piano</h2>
   <div class="row"><label>Stabilité des notes <b data-v="stab"></b></label><input type="range" data-k="stab" min="0.5" max="2.5" step="0.1"></div>
   <p class="help">Plus la valeur est haute, moins les touches clignotent, mais plus elles réagissent lentement.</p>
@@ -267,7 +274,7 @@ if(typeof document==='undefined')return;
 /* ================= Réglages ================= */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const DEF={mode:'cercle',palette:'neon',c1:'#00e5ff',c2:'#ff3df2',hueDrift:true,sides:0,sym:2,style:'ligne',thick:2.5,
-  rotSync:true,beatsPerTurn:16,rotSpeed:4,sens:1.2,pulse:1,trail:0.78,antic:true,particles:true,lead:0,lockTempo:false,showHarm:true,stab:1.2,bassMono:true};
+  rotSync:true,beatsPerTurn:16,rotSpeed:4,sens:1.2,pulse:1,trail:0.78,antic:true,particles:true,lead:0,lockTempo:false,showHarm:true,stab:1.2,bassMono:true,flash:0.3,flashOne:true,soft:0.3};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('visu-musique')||'{}'));}catch(e){}
 const save=()=>{try{localStorage.setItem('visu-musique',JSON.stringify(S));}catch(e){}};
@@ -598,7 +605,7 @@ function strokePath(pts,closed,color,fill){
 }
 
 /* ================= Rendu ================= */
-let rot=0,lastNow=performance.now()/1000,vBeat=0,lastHit=0,pulse=0,barPos=0,phase=0,syncPrev=null;
+let rot=0,lastNow=performance.now()/1000,vBeat=0,lastHit=0,pulse=0,pulseT=0,flashE=0,flashT=0,lastFlash=0,barPos=0,phase=0,syncPrev=null;
 const rings=[],parts=[];
 function ease(p){return 1-Math.pow(1-p,3);}
 
@@ -742,8 +749,14 @@ function frame(){
     barPos=(((beatNum-tracker.downOff)%4)+4)%4;
   }else{phase=0;}
   if(anaP)analyseHarmony(dt,now,hit,locked);
-  pulse=hit?1:pulse*Math.exp(-dt*7);
-  hueOff+=dt*0.03+(hit?0.015:0);
+  if(hit){
+    pulseT=1;
+    if(S.flash>0&&(!S.flashOne||barPos===0)&&now-lastFlash>0.34){flashT=1;lastFlash=now;}
+  }
+  const decay=9-6*S.soft,attack=Math.min(1,dt*(40-32*S.soft));
+  pulseT*=Math.exp(-dt*decay);flashT*=Math.exp(-dt*decay);
+  pulse+=(pulseT-pulse)*attack;flashE+=(flashT-flashE)*attack;
+  hueOff+=dt*0.03+(hit?0.015*(1-S.soft):0);
 
   const dir=S.rotSpeed<0?-1:1;
   if(S.rotSync&&locked){
@@ -785,7 +798,7 @@ function frame(){
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=0.985;p.vy*=0.985;
     ctx.fillStyle=col(p.c,p.life);ctx.beginPath();ctx.arc(p.x,p.y,1.5+2*p.life,0,6.283);ctx.fill();
   }
-  if(pulse>0.02&&S.pulse>0){ctx.fillStyle=col(0.5,0.05*pulse*S.pulse*(barPos===0?1.6:1));ctx.fillRect(0,0,W,H);}
+  if(flashE>0.01&&S.flash>0){ctx.fillStyle=col(0.5,0.14*flashE*S.flash);ctx.fillRect(0,0,W,H);}
   ctx.globalCompositeOperation='source-over';
   }
 
@@ -839,6 +852,7 @@ if(touch){
   cv.addEventListener('click',togglePanel);
 }
 $('#fsBtn').onclick=fullscreen;
+$('#softBtn').onclick=()=>{Object.assign(S,{flash:0,soft:0.8,pulse:Math.min(S.pulse,0.6),trail:Math.max(S.trail,0.85)});syncUI();save();toast('Réglage doux appliqué : pas de flash, pulsations adoucies.');};
 let wakeLock=null;
 async function keepAwake(){try{if('wakeLock' in navigator&&!wakeLock&&document.visibilityState==='visible'){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null;});}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&anaB)keepAwake();});
